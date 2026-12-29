@@ -21,9 +21,11 @@
   - `.gitignore`: excludes `node_modules/`, `.freebuff/`, `.cloud-attachments/`,
     `.env`, `*.log`.
   - `ITERATION_SUMMARY.md`: this file.
-- GitHub login token: a classic personal access token with the `public_repo`
-  scope (30 days) is stored in Git Credential Manager on this PC. It is not in
-  the repo. Delete the token on GitHub after the work if you do not need it.
+- GitHub login token: a classic personal access token with the `repo` scope
+  and a few extra scopes (`workflow`, `user`, `admin:org`, `project`,
+  `write:packages`, `delete:packages`), valid 30 days. It is stored in Git
+  Credential Manager on this PC and is not in the repo. Delete it on GitHub
+  and create a narrower fine-grained token when you no longer need it.
 
 ### Supabase
 
@@ -53,10 +55,21 @@
   create a new token in the Supabase dashboard (Account -> Access Tokens) to
   push SQL again.
 
+- Supabase GitHub integration: connected. The Supabase project CAVI is linked
+  to the GitHub repo `BurraHaritha/CAVI`:
+  - The Supabase GitHub App is installed on the account, for the CAVI
+    repository only.
+  - The GitHub OAuth app "Supabase" is authorized for the account.
+  - Working directory: `.` (the repo root).
+  - Deploy to production: on. Production branch: `main`.
+  - Automatic branching (preview branches per pull request) is off. It
+    needs the Pro plan.
+  - The project home now shows GITHUB BurraHaritha/CAVI.
+- The setup SQL was applied directly to the database, not as a migration.
+  The project shows "No migrations". Future SQL pushes run the same way.
+
 ### Not done yet (next steps)
 
 - The app still saves login, API key, and notebooks in browser localStorage
   (`src/store.js` is unchanged). Wire it to Supabase when you ask for it.
 - Edge Functions from `BACKEND_ARCHITECTURE.txt` are not created yet.
-- Supabase GitHub integration (branching from the project) is not connected
-  yet unless noted below.
