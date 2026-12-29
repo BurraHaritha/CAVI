@@ -112,13 +112,14 @@ function Key({cfg,save}){
     e.preventDefault();setMsg("Connecting");
     const c={host:host.trim().replace(/\/+$/,""),key:key.trim(),model:cfg.model};
     try{const list=(await ollama(c,"tags")).models.map(m=>m.name);
-      setModels(list);save({...c,model:list.includes(c.model)?c.model:list[0]||""});setMsg("Saved. Choose a model.")}
+      setModels(list);save({...c,model:list.includes(c.model)?c.model:list[0]||""});setMsg(list.length?"Saved. Choose a model.":"Connected. No models found. Pull a model in Ollama first.")}
     catch(x){setMsg(x.message)}
   }
+  const opts=models.length?models:[cfg.model].filter(Boolean);
   return <form className="card" onSubmit={connect}><h2>Ollama API key</h2>
     <label>Ollama address<input value={host} onChange={e=>setHost(e.target.value)}/></label>
     <label>Paste your key<input type="password" value={key} onChange={e=>setKey(e.target.value)} autoComplete="off"/></label>
     <button className="primary">Save key and load models</button>
-    <label>Model<select value={cfg.model} onChange={e=>save({...cfg,model:e.target.value})}>{(models.length?models:[cfg.model]).map(m=><option key={m}>{m}</option>)}</select></label>
+    <label>Model<select value={cfg.model} disabled={!opts.length} onChange={e=>save({...cfg,model:e.target.value})}>{!opts.length&&<option value="">Connect to load models</option>}{opts.map(m=><option key={m} value={m}>{m}</option>)}</select></label>
     <p className="msg" role="status">{msg}</p></form>;
 }

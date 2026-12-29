@@ -1,0 +1,207 @@
+===========================================================================
+VIDEO NOTES - BACKEND ARCHITECTURE
+Based on schema: users, user_api_keys, review_history, user_notes
+===========================================================================
+
+
+1. GOALS
+---------------------------------------------------------------------------
+
+- Keep the current single-page frontend (index.html) and its screens.
+- Move accounts, API keys, notebooks and history out of localStorage.
+- Keep the Ollama API key on the server. The browser must never see it.
+- Use Supabase only: Postgres, Row Level Security, and Edge Functions.
+
+
+2. COMPONENT MAP
+---------------------------------------------------------------------------
+
+  Browser (current SPA)
+     |  anon key + user JWT
+     v
+  Supabase API gateway
+     |-- PostgREST  --> Postgres tables + RLS
+     |-- Edge Functions (Deno / TypeScript)
+     |      |-- auth-signup / auth-login  --> users (bcrypt)
+     |      |-- api-key                    --> user_api_keys (encrypt)
+     |      |-- generate-notes             --> Ollama + review_history + user_notes
+     |      '-- (optional) models          --> Ollama /api/tags
+     '-- (no Storage bucket needed)
+  
+  Ollama server (https://ollama.com or http://localhost:11434)
+
+
+3. TABLE ROLES
+---------------------------------------------------------------------------
+
+  users
+    One row per account. user_id is an INT identity key.
+    password stores a bcrypt hash (60 chars). Never compare plain passwords.
+
+  user_api_keys
+    1:1 with users. Holds the Ollama key and, if needed, the host.
+    RLS blocks all client access. Only Edge Functions (service role) read it.
+    Extra safety: encrypt api_key with pgcrypto or Supabase Vault.
+    The schema says VARCHAR(60). Ollama keys are short, but if the encrypted
+    value is longer, widen the column to text.
+
+  review_history
+    One row per "create notes" run. Keeps the video link, title and the
+    summary text/JSON. Feeds a "History" list in the UI.
+    Rows are created by generate-notes, read by the owner only.
+
+  user_notes
+    One row per notebook ("My notebooks" in the current app).
+    notebook_title = notebook name, note_content = generated notes.
+    The owner can create, read, update and delete through RLS.
+
+  Mapping to the current UI
+    Login / Create account      -> auth-signup, auth-login, users
+    Dashboard notebook count    -> count of user_notes
+    New notebook (Create notes) -> generate-notes -> user_notes + review_history
+    My notebooks (open/delete)  -> user_notes select / delete
+    "Generate Gemini prompt"    -> runs in the browser from note_content
+    API key page                -> api-key Edge Function (/api/tags for models)
+    Profile                     -> users row + counts
+    Sign out                    -> clear JWT on the client
+
+
+4. AUTH DESIGN
+---------------------------------------------------------------------------
+
+The schema has its own users table with an INT user_id, so we do not rely
+on auth.users UUIDs.
+
+Signup (Edge Function auth-signup)
+  1. Check username (3-30 chars) and password (>= 6 chars).
+  2. Hash the password with bcrypt (cost 10).
+  3. Insert into users. A duplicate username returns 409.
+  4. Sign a JWT (HS256, project JWT secret) with:
+       sub  = String(user_id)
+       role = "authenticated"
+       exp  = now + 1 hour
+  5. Return { user_id, access_token }.
+
+Login (auth-login)
+  1. Select user_id, password from users where username = $1.
+  2. Compare the password with bcrypt. On failure return 401 with the same
+     message for "wrong user" and "wrong password".
+  3. Sign and return a JWT as above.
+
+Request path
+  - The browser creates a Supabase client with
+    accessToken = () => stored token.
+  - PostgREST verifies the JWT and RLS uses public.current_user_id(),
+    which reads sub as an integer.
+  - Edge Functions read the Authorization header, verify the same JWT,
+    and use the user_id from sub.
+
+Alternative (if you prefer managed auth later)
+  Use Supabase Auth with email + password. Add auth_id uuid to users or
+  map by email. The rest of the design stays the same.
+
+Never send the JWT secret to the browser. Store it as a function secret.
+
+
+5. EDGE FUNCTIONS (API)
+---------------------------------------------------------------------------
+
+All functions: verify the JWT first (except signup/login). Use the service
+role key only inside the function. Return JSON and proper status codes.
+
+POST /functions/v1/auth-signup
+  Body    { username, password }
+  200     { user_id, access_token }
+  400/409 invalid input or username taken
+
+POST /functions/v1/auth-login
+  Body    { username, password }
+  200     { user_id, access_token }
+  401     wrong username or password
+
+POST /functions/v1/api-key
+  Body    { action: "save", host, key } | { action: "get" }
+  "save": strip trailing slash from host, call Ollama GET {host}/api/tags
+          with the key. If it fails, return 400 with the Ollama error.
+          On success, upsert user_api_keys, pick the model: keep the saved
+          model if it is still in the list, else the first model.
+          200 { host, model, models: [names] }
+  "get":  200 { host, model, hasKey: true|false }  (never return the key)
+
+POST /functions/v1/generate-notes
+  Body    { noteId?, name, url, transcript, level }
+  1. Load the user's key + host from user_api_keys. If missing: 400
+     "Open API key and connect Ollama first."
+  2. Check transcript is not empty and length <= 100000.
+  3. Call Ollama POST {host}/api/chat (stream: false) with the level rule
+     from the app and the transcript as the user message.
+  4. Insert one review_history row (user_id, video_url, video_title,
+     video_summary = notes text).
+  5. If noteId is given: update that user_notes row. Else insert a new
+     user_notes row (user_id, notebook_title = name or "Untitled notebook",
+     note_content = notes).
+  6. Return 200 { note_id, notebook_title, note_content, updated_at }.
+  Timeouts: Ollama can take longer than 30 seconds. Set the function
+  timeout to 60-120 seconds on paid plans, or make the job async with
+  a status column. Keep it synchronous first for the small app.
+
+PATCH /functions/v1/user-notes (optional, replaces direct updates)
+  Not needed at first: update and delete go straight to PostgREST under RLS.
+
+Files to keep on the function side
+  supabase/functions/_shared/cors.ts   (CORS headers for the static page)
+  supabase/functions/_shared/auth.ts   (verify JWT, return user_id)
+  supabase/functions/_shared/ollama.ts (host + key caller, error mapping)
+
+
+6. FRONTEND CHANGES (later step)
+---------------------------------------------------------------------------
+
+Replace the localStorage part of src/store.js with an API module:
+  get/set users      -> auth-signup / auth-login
+  get/set books      -> user_notes select / insert / update / delete
+  get/set cfg        -> api-key Edge Function
+  ollama() call      -> generate-notes Edge Function
+
+Session token stays in sessionStorage or localStorage under "access_token".
+All screens and styles stay the same.
+
+Environment variables (browser build):
+  SUPABASE_URL, SUPABASE_ANON_KEY
+Edge Function secrets:
+  SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_JWT_SECRET
+
+Note on schema gaps vs the current app
+  - The app stores "level" (Easy, Medium, ...). The schema has no column
+    for it. Store it inside review_history.video_summary as JSON
+    (e.g. {"level":"Easy","summary":"..."} text) or add a level column.
+  - The app keeps the YouTube link on a notebook. user_notes has no url
+    column. Keep the link in note_content or add a video_url column.
+  - "Gemini prompt" needs no backend; it is built in the browser.
+
+
+7. SECURITY CHECKLIST
+---------------------------------------------------------------------------
+
+- RLS on for all four tables. user_api_keys has zero client policies.
+- Passwords: bcrypt hash, min 8 characters recommended. No plain text logs.
+- Ollama key: only in Edge Functions; optional encryption at rest.
+- Validate inputs: username, URL scheme, transcript length (<= 100k).
+- Rate limit generate-notes per user (for example 10 per minute) to
+  protect the Ollama quota. A small counter table or Upstash can do this.
+- CORS: allow only the app origin (or file:// during local testing).
+- Never log the transcript or the key.
+- Deletes: user_notes and review_history rows go with the user row
+  (ON DELETE CASCADE).
+
+
+8. BUILD ORDER
+---------------------------------------------------------------------------
+
+1. Run SUPABASE_QUERIES.txt sections 1-3 in the SQL Editor.
+2. Create tables and check RLS with the anon key (queries must return []).
+3. Deploy auth-signup and auth-login. Test signup, login, duplicate name.
+4. Deploy api-key. Test save with a bad key and a good key.
+5. Deploy generate-notes. Test one short transcript.
+6. Replace the localStorage code in src/store.js with the Supabase client.
+7. Run the app: signup, connect key, create notebook, open, delete, reload.

@@ -1,0 +1,11 @@
+# dependencies
+node_modules/
+
+# local tooling and attachments (not part of the app)
+.freebuff/
+.cloud-attachments/
+
+# local env and logs
+.env
+.env.*
+*.log
