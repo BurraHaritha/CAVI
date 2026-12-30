@@ -7,8 +7,8 @@ import path from "node:path";
 import {fileURLToPath} from "node:url";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const PORT = 5173;
-const HOST = "127.0.0.1";
+const PORT = Number(process.env.PORT) || 5173;
+const HOST = process.env.HOST || (process.env.PORT ? "0.0.0.0" : "127.0.0.1");
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
 function videoId(input) {
@@ -182,11 +182,16 @@ async function getTranscript(link) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const u = new URL(req.url, "http://" + HOST + ":" + PORT);
+  const u = new URL(req.url, "http://" + (req.headers.host || `${HOST}:${PORT}`));
   const json = (status, body) => {
     res.writeHead(status, {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"});
     res.end(JSON.stringify(body));
   };
+  if ((req.method === "GET" || req.method === "HEAD") && u.pathname === "/healthz") {
+    res.writeHead(200, {"Content-Type": "text/plain; charset=utf-8"});
+    res.end(req.method === "HEAD" ? undefined : "ok");
+    return;
+  }
   if (u.pathname === "/api/transcript") {
     try {
       const out = await getTranscript(u.searchParams.get("url"));
