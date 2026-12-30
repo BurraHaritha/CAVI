@@ -1,1 +1,1 @@
-{"name":"video-notes","private":true,"scripts":{"start":"node server.mjs","build":"node build.mjs","deploy:render":"node deploy-render.mjs"},"dependencies":{"react":"19.2.8","react-dom":"19.2.8"},"devDependencies":{"esbuild":"^0.25.0"}}
+{"name":"video-notes","private":true,"scripts":{"start":"node server.mjs","build":"node build.mjs","deploy:render":"node deploy-render.mjs"},"engines":{"node":">=20"},"dependencies":{"esbuild":"^0.25.0","react":"19.2.8","react-dom":"19.2.8"}}

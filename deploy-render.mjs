@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const API_BASE = "https://api.render.com/v1";
-const BUILD_COMMAND = "npm ci --include=dev && npm run build";
+const BUILD_COMMAND = "npm ci && npm run build";
 const START_COMMAND = "npm start";
 const HEALTH_CHECK_PATH = "/healthz";
 
@@ -222,16 +222,32 @@ async function main() {
 
   if (existing) {
     console.log(`Found existing service: ${existing.name} (${existing.id})`);
+    if (existing.type === "web_service") {
+      console.log("Syncing buildCommand, startCommand, and healthCheckPath...");
+      await apiRequest(apiKey, `/services/${existing.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          serviceDetails: {
+            healthCheckPath: HEALTH_CHECK_PATH,
+            envSpecificDetails: {
+              buildCommand: BUILD_COMMAND,
+              startCommand: START_COMMAND,
+            },
+          },
+        }),
+      });
+    }
     const deploy = await apiRequest(
       apiKey,
       `/services/${existing.id}/deploys`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ clearCache: "clear" }),
       }
     );
-    console.log(`Deploy triggered: ${deploy.id} (status: ${deploy.status})`);
+    console.log(`Deploy triggered (cache cleared): ${deploy.id} (status: ${deploy.status})`);
     if (existing.dashboardUrl) console.log(`Dashboard: ${existing.dashboardUrl}`);
     if (existing.serviceDetails?.url) {
       console.log(`Live URL:  ${existing.serviceDetails.url}`);
