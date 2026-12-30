@@ -182,7 +182,14 @@ async function getTranscript(link) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const u = new URL(req.url, "http://" + (req.headers.host || `${HOST}:${PORT}`));
+  let u;
+  try {
+    u = new URL(req.url || "/", "http://" + (req.headers.host || `${HOST}:${PORT}`));
+  } catch {
+    res.writeHead(400, {"Content-Type": "text/plain; charset=utf-8"});
+    res.end("Bad request");
+    return;
+  }
   const json = (status, body) => {
     res.writeHead(status, {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"});
     res.end(JSON.stringify(body));
@@ -190,6 +197,11 @@ const server = http.createServer(async (req, res) => {
   if ((req.method === "GET" || req.method === "HEAD") && u.pathname === "/healthz") {
     res.writeHead(200, {"Content-Type": "text/plain; charset=utf-8"});
     res.end(req.method === "HEAD" ? undefined : "ok");
+    return;
+  }
+  if (req.method === "GET" && u.pathname === "/favicon.ico") {
+    res.writeHead(204);
+    res.end();
     return;
   }
   if (u.pathname === "/api/transcript") {
@@ -204,11 +216,11 @@ const server = http.createServer(async (req, res) => {
     }
     return;
   }
-  if (req.method === "GET" && (u.pathname === "/" || u.pathname === "/index.html")) {
+  if ((req.method === "GET" || req.method === "HEAD") && (u.pathname === "/" || u.pathname === "/index.html")) {
     try {
       const html = fs.readFileSync(path.join(ROOT, "index.html"));
       res.writeHead(200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"});
-      res.end(html);
+      res.end(req.method === "HEAD" ? undefined : html);
     } catch {
       res.writeHead(500, {"Content-Type": "text/plain"});
       res.end("index.html is missing. Run: npm run build");
@@ -219,4 +231,9 @@ const server = http.createServer(async (req, res) => {
   res.end("Not found");
 });
 
-server.listen(PORT, HOST, () => console.log(`Video Notes is at http://${HOST}:${PORT}/index.html`));
+server.on("error", (err) => {
+  console.error("Server failed to start:", err.message);
+  process.exitCode = 1;
+});
+
+server.listen(PORT, HOST, () => console.log(`Video Notes is listening on http://${HOST}:${PORT}/`));

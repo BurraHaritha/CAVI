@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const API_BASE = "https://api.render.com/v1";
-const BUILD_COMMAND = "npm ci && npm run build";
+const BUILD_COMMAND = "npm ci --include=dev && npm run build";
 const START_COMMAND = "npm start";
 const HEALTH_CHECK_PATH = "/healthz";
 
@@ -154,8 +154,8 @@ async function main() {
     "main";
   const repoUrl = normalizeRepoUrl(
     args.repo ||
-      process.env.RENDER_REPO_URL?.trim() ||
-      tryGit("git config --get remote.origin.url")
+    process.env.RENDER_REPO_URL?.trim() ||
+    tryGit("git config --get remote.origin.url")
   );
   const explicitOwnerId = args.owner || process.env.RENDER_OWNER_ID?.trim() || "";
 
@@ -242,8 +242,8 @@ async function main() {
   if (!repoUrl) {
     throw new Error(
       "Render requires a Git repository URL (GitHub/GitLab/Bitbucket) to create a web service.\n" +
-        "Push this folder to a Git repository, then run:\n" +
-        "  node deploy-render.mjs --repo https://github.com/<user>/<repo>"
+      "Push this folder to a Git repository, then run:\n" +
+      "  node deploy-render.mjs --repo https://github.com/<user>/<repo>"
     );
   }
 
